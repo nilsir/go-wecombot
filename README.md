@@ -1,5 +1,7 @@
 # go-wecombot
 
+[![Go Reference](https://pkg.go.dev/badge/github.com/nilsir/go-wecombot.svg)](https://pkg.go.dev/github.com/nilsir/go-wecombot)
+
 企业微信群机器人 Webhook 的 Go 客户端。支持文本、Markdown、Markdown V2、图片和文件。要求 Go 1.22 或更高版本，仅使用标准库。
 
 ## 安装
