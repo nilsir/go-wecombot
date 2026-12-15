@@ -15,7 +15,10 @@ import (
 	"github.com/nilsir/go-wecombot"
 )
 
-const webhook = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=pretend-wecom-key"
+const (
+	webhookKey = "pretend-wecom-key"
+	webhook    = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=" + webhookKey
+)
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
@@ -30,7 +33,7 @@ func reply(status int, body string) *http.Response {
 
 func newClient(t *testing.T, transport roundTripFunc) *wecombot.Client {
 	t.Helper()
-	client, err := wecombot.New(webhook, wecombot.WithHTTPClient(&http.Client{Transport: transport}))
+	client, err := wecombot.New(webhookKey, wecombot.WithHTTPClient(&http.Client{Transport: transport}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,40 +41,28 @@ func newClient(t *testing.T, transport roundTripFunc) *wecombot.Client {
 }
 
 func TestNew(t *testing.T) {
-	for _, link := range []string{webhook, strings.Replace(webhook, "pretend-wecom-key", "fake%20%2B%26%23%3D", 1)} {
-		if _, err := wecombot.New(link); err != nil {
-			t.Errorf("expected valid webhook: %v", err)
-		}
+	if _, err := wecombot.New(webhookKey); err != nil {
+		t.Fatalf("expected valid webhook key: %v", err)
 	}
 
 	cases := map[string]string{
-		"protocol":         strings.Replace(webhook, "https", "http", 1),
-		"host":             strings.Replace(webhook, "qyapi.weixin.qq.com", "qyapi.weixin.qq.com.example.test", 1),
-		"port":             strings.Replace(webhook, "qyapi.weixin.qq.com", "qyapi.weixin.qq.com:443", 1),
-		"credentials":      strings.Replace(webhook, "qyapi.weixin.qq.com", "user:secret@qyapi.weixin.qq.com", 1),
-		"path":             strings.Replace(webhook, "/send", "/upload_media", 1),
-		"escaped path":     strings.Replace(webhook, "/send", "/s%65nd", 1),
-		"fragment":         webhook + "#secret",
-		"empty fragment":   webhook + "#",
-		"empty key":        strings.Replace(webhook, "pretend-wecom-key", "", 1),
-		"missing key":      strings.Split(webhook, "?")[0],
-		"blank key":        strings.Replace(webhook, "pretend-wecom-key", "%20+", 1),
-		"duplicate key":    webhook + "&key=other",
-		"unused parameter": webhook + "&next=other",
-		"bad escape":       webhook + "%QQ",
+		"empty":            "",
+		"whitespace":       " \t\n",
+		"full webhook URL": webhook,
+		"other URL":        "http://example.test/sensitive-path",
 	}
-	for name, link := range cases {
+	for name, key := range cases {
 		t.Run(name, func(t *testing.T) {
-			client, err := wecombot.New(link)
+			client, err := wecombot.New(key)
 			if client != nil || err == nil {
 				t.Fatalf("New = %v, %v, want nil client and error", client, err)
 			}
-			assertNoSecrets(t, err, "pretend-wecom-key", link, "secret")
+			assertNoSecrets(t, err, webhookKey, webhook, "sensitive-path")
 		})
 	}
 
 	for _, opt := range []wecombot.Option{nil, wecombot.WithHTTPClient(nil)} {
-		if client, err := wecombot.New(webhook, opt); client != nil || err == nil {
+		if client, err := wecombot.New(webhookKey, opt); client != nil || err == nil {
 			t.Fatalf("New with invalid option = %v, %v", client, err)
 		}
 	}
@@ -208,7 +199,7 @@ func testRedirect(t *testing.T, status int, location string, wantHTTP bool) {
 			return nil
 		},
 	}
-	client, err := wecombot.New(webhook, wecombot.WithHTTPClient(httpClient))
+	client, err := wecombot.New(webhookKey, wecombot.WithHTTPClient(httpClient))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,13 +211,13 @@ func testRedirect(t *testing.T, status int, location string, wantHTTP bool) {
 	if err := httpClient.CheckRedirect(nil, nil); err != nil || !redirected {
 		t.Fatal("original redirect hook was modified")
 	}
-	assertNoSecrets(t, err, "secret-response", "secret-location", "pretend-wecom-key", webhook)
+	assertNoSecrets(t, err, "secret-response", "secret-location", webhookKey, webhook)
 }
 
 func TestErrorRedaction(t *testing.T) {
 	const key = "fake +&#="
 	const requestContent = "sensitive-request-content"
-	link := strings.Replace(webhook, "pretend-wecom-key", url.QueryEscape(key), 1)
+	link := strings.Replace(webhook, webhookKey, url.QueryEscape(key), 1)
 	for name, returned := range map[string]string{
 		"raw":             key,
 		"query escaped":   url.QueryEscape(key),
@@ -239,7 +230,7 @@ func TestErrorRedaction(t *testing.T) {
 		"request JSON":    `{"msgtype":"text","text":{"content":"` + requestContent + `"}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
-			client, err := wecombot.New(link, wecombot.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			client, err := wecombot.New(key, wecombot.WithHTTPClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
 				return reply(200, fmt.Sprintf(`{"errcode":40001,"errmsg":%q}`, "upstream echoed "+returned)), nil
 			})}))
 			if err != nil {
@@ -261,7 +252,7 @@ func TestErrorRedaction(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected transport error")
 	}
-	assertNoSecrets(t, err, webhook, "pretend-wecom-key", requestContent)
+	assertNoSecrets(t, err, webhook, webhookKey, requestContent)
 }
 
 func TestContextErrors(t *testing.T) {
@@ -292,7 +283,7 @@ func TestContextErrors(t *testing.T) {
 		<-req.Context().Done()
 		return nil, fmt.Errorf("%s: %w", req.URL, req.Context().Err())
 	})}
-	client, err := wecombot.New(webhook, wecombot.WithHTTPClient(httpClient))
+	client, err := wecombot.New(webhookKey, wecombot.WithHTTPClient(httpClient))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +291,7 @@ func TestContextErrors(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("HTTP timeout = %v, want context.DeadlineExceeded", err)
 	}
-	assertNoSecrets(t, err, webhook, "pretend-wecom-key")
+	assertNoSecrets(t, err, webhook, webhookKey)
 }
 
 func TestConcurrentClient(t *testing.T) {

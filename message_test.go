@@ -72,14 +72,29 @@ func TestSend(t *testing.T) {
 	}
 }
 
-func TestSendEscapedWebhookKey(t *testing.T) {
-	const key = "fake +&#="
-	const link = "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fake%20%2B%26%23%3D"
-	client, err := wecombot.New(link, wecombot.WithHTTPClient(&http.Client{
+func TestWebhookKeyRequests(t *testing.T) {
+	const key = "fake +&=#?% and literal %2B"
+	const sendPath = "/cgi-bin/webhook/send"
+	const uploadPath = "/cgi-bin/webhook/upload_media"
+	var paths []string
+	client, err := wecombot.New(" \t"+key+"\r\n ", wecombot.WithHTTPClient(&http.Client{
 		Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+			paths = append(paths, req.URL.Path)
+			if req.Method != http.MethodPost || req.URL.Scheme != "https" || req.URL.Host != "qyapi.weixin.qq.com" {
+				t.Error("unexpected webhook request endpoint")
+			}
 			query := req.URL.Query()
-			if len(query) != 1 || len(query["key"]) != 1 || query.Get("key") != key {
-				t.Error("request did not preserve the key as a single query value")
+			if len(query["key"]) != 1 || query.Get("key") != key {
+				t.Error("request did not preserve the trimmed key as a single query value")
+			}
+			if req.URL.Path == uploadPath {
+				if len(query) != 2 || len(query["type"]) != 1 || query.Get("type") != "file" {
+					t.Error("upload query should add only type=file")
+				}
+				return reply(200, `{"errcode":0,"media_id":"fake-id"}`), nil
+			}
+			if len(query) != 1 {
+				t.Error("send query should contain only the key")
 			}
 			return reply(200, `{"errcode":0}`), nil
 		}),
@@ -89,6 +104,13 @@ func TestSendEscapedWebhookKey(t *testing.T) {
 	}
 	if err := client.Send(context.Background(), wecombot.Text{Content: "hello"}); err != nil {
 		t.Fatal(err)
+	}
+	mediaID, err := client.UploadFile(context.Background(), "file.txt", strings.NewReader("sample"))
+	if err != nil || mediaID != "fake-id" {
+		t.Fatalf("UploadFile = %q, %v", mediaID, err)
+	}
+	if want := []string{sendPath, uploadPath}; !reflect.DeepEqual(paths, want) {
+		t.Fatalf("request paths = %v, want %v", paths, want)
 	}
 }
 

@@ -49,21 +49,11 @@ func WithHTTPClient(client *http.Client) Option {
 	}
 }
 
-// New binds a Client to a complete official WeCom group robot webhook URL.
-func New(webhookURL string, opts ...Option) (*Client, error) {
-	invalidURL := errors.New("wecombot: invalid robot webhook URL")
-	parsed, err := url.Parse(webhookURL)
-	if err != nil || parsed.Scheme != "https" || !strings.EqualFold(parsed.Host, webhookHost) ||
-		parsed.EscapedPath() != sendPath || parsed.User != nil || strings.Contains(webhookURL, "#") {
-		return nil, invalidURL
-	}
-	query, err := url.ParseQuery(parsed.RawQuery)
-	if err != nil || len(query) != 1 || len(query["key"]) != 1 || strings.Contains(parsed.RawQuery, "&") {
-		return nil, invalidURL
-	}
-	key := query.Get("key")
-	if strings.TrimSpace(key) == "" {
-		return nil, invalidURL
+// New binds a Client to a WeCom group robot key. Surrounding whitespace is trimmed.
+func New(key string, opts ...Option) (*Client, error) {
+	key = strings.TrimSpace(key)
+	if key == "" || strings.Contains(key, "://") {
+		return nil, errors.New("wecombot: invalid robot key")
 	}
 
 	config := clientOptions{httpClient: &http.Client{Timeout: defaultTimeout}}
@@ -80,6 +70,7 @@ func New(webhookURL string, opts ...Option) (*Client, error) {
 		return http.ErrUseLastResponse
 	}
 
+	query := url.Values{"key": {key}}
 	endpoint := url.URL{Scheme: "https", Host: webhookHost, Path: sendPath, RawQuery: query.Encode()}
 	sendURL := endpoint.String()
 	query.Set("type", "file")

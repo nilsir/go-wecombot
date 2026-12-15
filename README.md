@@ -10,7 +10,7 @@ go get github.com/nilsir/go-wecombot
 
 ## 发送消息
 
-将企业微信复制出来的完整 Webhook URL 放入应用的密钥配置。下例从 `WECOM_WEBHOOK_URL` 读取地址并向对应群发送一条消息。
+从企业微信复制的 Webhook 地址中取出 `key=` 后面的值，将这个 key 放入应用的密钥配置。下例从 `WECOM_WEBHOOK_KEY` 读取 key 并向对应群发送一条消息。
 
 ```go
 package main
@@ -24,7 +24,7 @@ import (
 )
 
 func main() {
-	bot, err := wecombot.New(os.Getenv("WECOM_WEBHOOK_URL"))
+	bot, err := wecombot.New(os.Getenv("WECOM_WEBHOOK_KEY"))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -67,6 +67,6 @@ func SendReport(ctx context.Context, bot *wecombot.Client, report io.Reader) err
 
 ## 超时与错误
 
-一个 `Client` 绑定一个官方 Webhook URL，可以跨 goroutine 复用。调用返回前应保持消息数据不变。默认 HTTP 超时 10 秒，也可以用 `WithHTTPClient` 提供自己的传输和超时。请求遵循调用方的 `context.Context`。上传会在读取之间检查取消，阻塞中的 `io.Reader` 需要由调用方中止。
+一个 `Client` 绑定一个机器人 key，可以跨 goroutine 复用。客户端根据 key 构造官方发送和上传地址。调用返回前应保持消息数据不变。默认 HTTP 超时 10 秒，也可以用 `WithHTTPClient` 提供自己的传输和超时。请求遵循调用方的 `context.Context`。上传会在读取之间检查取消，阻塞中的 `io.Reader` 需要由调用方中止。
 
 用 `errors.As` 区分 `*wecombot.APIError` 的企微业务错误码和 `*wecombot.HTTPError` 的 HTTP 状态码。业务错误只保留 `errcode`，避免上游回显的凭据或消息内容进入日志。用 `errors.Is` 判断 `context.Canceled` 或 `context.DeadlineExceeded`。调用方负责限流与重试。发送超时后，群里可能已收到消息，重试前应考虑重复通知的影响。
